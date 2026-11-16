@@ -30,8 +30,19 @@
   document.querySelectorAll('a[href^="#"]').forEach((a) => a.addEventListener('click', (e) => {
     const el = document.querySelector(a.getAttribute('href')); if (!el) return;
     e.preventDefault();
-    lenis ? lenis.scrollTo(el, { duration: 1.8 }) : el.scrollIntoView();
     history.replaceState(null, '', location.search + a.getAttribute('href'));
+    const done = () => { el.setAttribute('tabindex', '-1'); el.focus({ preventScroll: true }); };
+    if (!lenis) { el.scrollIntoView(); return done(); }
+    // Scrolling through many screens of text makes the browser paint every one of them in a second or two.
+    // Far jumps are a soft cut instead: the text fades, the page moves at once, and the neuron scene glides there.
+    if (Math.abs(el.getBoundingClientRect().top) < innerHeight * 1.5) { lenis.scrollTo(el, { duration: 1.2 }); return done(); }
+    if (root.classList.contains('jumping')) return;
+    root.classList.add('jumping');
+    setTimeout(() => {
+      lenis.scrollTo(el, { immediate: true, force: true });
+      done();
+      requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove('jumping')));
+    }, 260);
   }));
 
   // ---------- story position: fractional section index ----------

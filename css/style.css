@@ -37,7 +37,10 @@ a { color: inherit; }
 .skip:focus { top: 16px; }
 
 #scene, #signals { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0; display: block; pointer-events: none; }
-main, .foot { position: relative; z-index: 1; }
+main, .foot { position: relative; z-index: 1; transition: opacity .55s var(--ease); }
+/* soft cut for far nav jumps (see main.js) */
+html.jumping main, html.jumping .foot, html.jumping .hud { opacity: 0; transition: opacity .24s ease-in; will-change: opacity; }
+[tabindex="-1"]:focus { outline: none; }
 
 /* ---------- nav ---------- */
 .nav {

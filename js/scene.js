@@ -333,7 +333,7 @@ window.Scene = (() => {
     const key = `${shown.toFixed(4)}|${gp.toFixed(4)}|${fade.toFixed(3)}|${W}x${H}`;
     if (key !== drawnKey || dirty) {
       drawnKey = key; dirty = false; settleAt = now + 160;
-      const res = window.__glScale || mq;
+      const res = window.__glScale || Math.max(0.5, Math.round(mq * 4) / 4);   // quarter steps: each change reallocates the canvas
       const t = performance.now(); drawNetwork(v, gp, fade, res);
       drawMs = lerp(drawMs, performance.now() - t, 0.3);
       // real frame time includes rasterising, which happens after this call returns
