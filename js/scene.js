@@ -5,6 +5,7 @@ window.Scene = (() => {
   const cv = document.getElementById('scene');
   const ctx = cv.getContext('2d');
   const ov = document.getElementById('signals'), ox = ov.getContext('2d');
+  const gh = document.getElementById('ghost'), gx = gh.getContext('2d');
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const INK = '35,27,20', ACC = '163,84,58';
   const PAPER = [243, 237, 226], INK_C = [35, 27, 20], ACC_C = [163, 84, 58];   // match --paper, --ink, --accent in style.css
@@ -303,6 +304,14 @@ window.Scene = (() => {
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
     const el = (now - t0) / 1000;
 
+    if (!still && Math.abs(api.target - shown) > 1.2) {
+      // A far jump (nav click): animating through every section in between means a heavy repaint per frame.
+      // Instead keep a snapshot of the current drawing on top, draw the destination once, and fade the snapshot.
+      gh.width = cv.width; gh.height = cv.height; gx.drawImage(cv, 0, 0);
+      gh.style.transition = 'none'; gh.style.opacity = '1';
+      requestAnimationFrame(() => requestAnimationFrame(() => { gh.style.transition = 'opacity .9s cubic-bezier(.22,1,.36,1)'; gh.style.opacity = '0'; }));
+      shown = api.target; pulses = []; ovDirty = true;
+    }
     shown = still ? api.target : lerp(shown, api.target, 1 - Math.exp(-dt * 3.2));
     if (Math.abs(api.target - shown) < 5e-4) shown = api.target;
     const intro = still ? 1 : -0.5 + Math.min(1, el / 3.6) * 1.5;

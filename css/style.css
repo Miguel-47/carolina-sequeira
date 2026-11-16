@@ -36,7 +36,8 @@ a { color: inherit; }
 .skip { position: fixed; left: 16px; top: -60px; z-index: 50; background: var(--ink); color: var(--paper); padding: 10px 16px; border-radius: 99px; text-decoration: none; }
 .skip:focus { top: 16px; }
 
-#scene, #signals { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0; display: block; pointer-events: none; }
+#scene, #ghost, #signals { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0; display: block; pointer-events: none; }
+#ghost { opacity: 0; }
 main, .foot { position: relative; z-index: 1; transition: opacity .55s var(--ease); }
 /* soft cut for far nav jumps (see main.js) */
 html.jumping main, html.jumping .foot, html.jumping .hud { opacity: 0; transition: opacity .24s ease-in; will-change: opacity; }
