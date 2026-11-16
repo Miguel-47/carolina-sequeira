@@ -190,11 +190,11 @@
     const y = scrollY, pos = storyPos(y);
     if (window.Scene) Scene.target = pos;
     Sound.section(SOUND_SEC[Math.min(SOUND_SEC.length - 1, Math.round(pos))]);
-    hudUpdate(pos);
     tagline();
+    hudUpdate(pos);
     if (dt > 0) vel = lerp(vel, (y - prevY) / dt, 0.15); prevY = y;
     if (!still) rows.forEach((r) => {
-      if (!r.w || !r.el.offsetParent) return;
+      if (!r.w || r.el.lang !== root.lang) return;
       r.x += r.dir * (38 + Math.abs(vel) * 0.25) * dt;
       if (r.x < -r.w) r.x += r.w; if (r.x > 0) r.x -= r.w;
       r.el.style.transform = `translate3d(${r.x.toFixed(1)}px,0,0) skewX(${clamp(-vel * 0.004, -6, 6).toFixed(2)}deg)`;

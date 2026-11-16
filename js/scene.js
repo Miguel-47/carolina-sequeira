@@ -4,6 +4,7 @@
 window.Scene = (() => {
   const cv = document.getElementById('scene');
   const ctx = cv.getContext('2d');
+  const ov = document.getElementById('signals'), ox = ov.getContext('2d');
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const INK = '35,27,20', ACC = '163,84,58';
   const PAPER = [243, 237, 226], INK_C = [35, 27, 20], ACC_C = [163, 84, 58];   // match --paper, --ink, --accent in style.css
@@ -119,16 +120,18 @@ window.Scene = (() => {
   // ---- state
   let W = 0, H = 0, dpr = 1, phone = false;
   const api = { target: 0, pointer: null, count: () => formed };
-  let shown = 0, formed = 0, t0 = performance.now(), last = t0, slow = 0, pulses = [], nextAmbient = 1.5, dirty = true;
+  let shown = 0, formed = 0, t0 = performance.now(), last = t0, pulses = [], nextAmbient = 1.5, dirty = true;
+  let mq = 1, netDpr = 0, drawnKey = '', settleAt = 0, ovDirty = false, drawMs = 4, moveDt = 0.016;
 
   function resize() {
     W = innerWidth; H = innerHeight; phone = W <= 820;
     dpr = window.__glScale || Math.min(devicePixelRatio || 1, phone ? 1.75 : 2);
-    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
-    dirty = true;
+    ov.width = Math.round(W * dpr); ov.height = Math.round(H * dpr);
+    netDpr = 0; ovDirty = true; dirty = true;
   }
   addEventListener('resize', resize);
   resize();
+  mq = Math.min(dpr, 1);
 
   function view(pos) {
     let i = Math.min(Math.floor(pos), Z.length - 2), f = smooth(0.12, 0.88, pos - i);
@@ -158,50 +161,27 @@ window.Scene = (() => {
     return [lerp(p[i * 2], p[i * 2 + 2], k), lerp(p[i * 2 + 1], p[i * 2 + 3], k)];
   };
 
-  function frame(now) {
-    requestAnimationFrame(frame);
-    const dt = Math.min(0.05, (now - last) / 1000); last = now;
-    const el = (now - t0) / 1000;
-
-    // adaptive resolution: drop when frames are slow
-    if (!window.__glScale) {
-      slow = dt > 0.03 ? slow + 1 : Math.max(0, slow - 1);
-      if (slow > 24 && dpr > 1) { dpr = Math.max(1, dpr - 0.25); cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); slow = 0; }
+  function somaPath(c, n, cx, cy, s) {             // irregular ink blob
+    c.beginPath();
+    for (let i = 0; i <= 9; i++) {
+      const a = (i / 9) * 6.283, r = s * n.blob[i % 9];
+      const a2 = ((i - 0.5) / 9) * 6.283, r2 = s * (n.blob[i % 9] + n.blob[(i + 8) % 9]) / 2 * 1.04;
+      if (!i) c.moveTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r);
+      else c.quadraticCurveTo(cx + Math.cos(a2) * r2, cy + Math.sin(a2) * r2, cx + Math.cos(a) * r, cy + Math.sin(a) * r);
     }
+  }
+  // opaque colour: ink (or clay when firing) mixed toward the paper by the scene fade, so nothing shows through a soma
+  const solid = (ga, f) => `rgb(${[0, 1, 2].map((k) => Math.round(PAPER[k] + (INK_C[k] + (ACC_C[k] - INK_C[k]) * f - PAPER[k]) * ga)).join(',')})`;
 
-    const prev = shown;
-    shown = still ? api.target : lerp(shown, api.target, 1 - Math.exp(-dt * 3.2));
-    const intro = still ? 1 : -0.5 + Math.min(1, el / 3.6) * 1.5;
-    const gp = Math.max(shown, intro);
-    const fade = still ? 1 : smooth(0, 2.6, el);
-    if (still && !dirty && Math.abs(prev - shown) < 1e-4) return;   // reduced motion: draw only when scrolled
-    dirty = false;
-
-    const { sc, al, tx, ty } = view(shown);
+  // The network layer is the expensive one: it is repainted only when the view or growth changes, at a lower
+  // resolution while moving (tuned to how long it takes on this device), then once sharp when it settles.
+  // Signals and firing neurons live on a light overlay canvas that repaints every frame.
+  function drawNetwork(v, gp, fade, res) {
+    if (res !== netDpr) { netDpr = res; cv.width = Math.round(W * res); cv.height = Math.round(H * res); }
+    const { sc, al, tx, ty } = v;
     const X = (x) => x * sc + tx, Y = (y) => y * sc + ty;
     const vis = (n, m) => X(n.x) > -m * sc && X(n.x) < W + m * sc && Y(n.y) > -m * sc && Y(n.y) < H + m * sc;
-
-    // growth state
-    neurons.forEach((n) => { n.g = clamp((gp - n.birth) / 0.9); n.fire = Math.max(0, n.fire - dt * 0.9); });
-    formed = 0;
-    conns.forEach((c) => { c.prog = clamp((gp - c.birth) / 0.6); if (c.prog >= 1) formed++; });
-
-    // pointer stimulates the nearest grown neuron (a little like TMS)
-    const P = api.pointer;
-    if (!still && P && now - P.t < 1800) {
-      const wx = (P.x - tx) / sc, wy = (P.y - ty) / sc, lim = 46 / sc;
-      let best = -1, bd = lim * lim;
-      neurons.forEach((n, i) => { const d = (n.x - wx) ** 2 + (n.y - wy) ** 2; if (n.g > 0.6 && d < bd) { bd = d; best = i; } });
-      if (best >= 0 && el - neurons[best].last > 1.6) { neurons[best].last = el; fire(best, 3); api.onfire && api.onfire(); }
-    }
-    // ambient: now and then a formed synapse carries a signal
-    if (!still && el > nextAmbient) {
-      nextAmbient = el + 0.6 + rnd() * 1.1;
-      const ready = conns.filter((c) => c.prog >= 1);
-      if (ready.length) { const c = ready[(rnd() * ready.length) | 0]; pulses.push({ c, rev: rnd() < 0.5, t: 0, depth: 1 }); }
-    }
-
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.setTransform(res, 0, 0, res, 0, 0);
     ctx.clearRect(0, 0, W, H);
     ctx.globalAlpha = fade * al;
     ctx.lineCap = 'round'; ctx.lineJoin = 'round';
@@ -276,39 +256,94 @@ window.Scene = (() => {
     });
     ctx.fill();
 
-    // somas: irregular ink blobs; firing turns them clay and sends out a ring
+    // somas
+    const ga = ctx.globalAlpha;
+    ctx.globalAlpha = 1; ctx.fillStyle = solid(ga, 0);
     neurons.forEach((n) => {
       if (n.g <= 0 || !vis(n, 20)) return;
-      const s = Math.min(1, n.g * 3) * n.r * sc, cx = X(n.x), cy = Y(n.y);
-      ctx.beginPath();
-      for (let i = 0; i <= 9; i++) {
-        const a = (i / 9) * 6.283, r = s * n.blob[i % 9];
-        const a2 = ((i + 0.5) / 9) * 6.283, r2 = s * (n.blob[i % 9] + n.blob[(i + 1) % 9]) / 2;
-        if (!i) ctx.moveTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r);
-        else ctx.quadraticCurveTo(cx + Math.cos(a2 - 6.283 / 9) * r2 * 1.04, cy + Math.sin(a2 - 6.283 / 9) * r2 * 1.04, cx + Math.cos(a) * r, cy + Math.sin(a) * r);
-      }
-      // opaque fill: the scene fade is baked into the colour (mixed toward the paper) so nothing shows through the soma
-      const ga = ctx.globalAlpha, f = n.fire;
-      ctx.fillStyle = `rgb(${[0, 1, 2].map((k) => Math.round(PAPER[k] + (INK_C[k] + (ACC_C[k] - INK_C[k]) * f - PAPER[k]) * ga)).join(',')})`;
-      ctx.globalAlpha = 1; ctx.fill(); ctx.globalAlpha = ga;
-      if (n.fire > 0) {
-        ctx.beginPath(); ctx.arc(cx, cy, s * (1.4 + (1 - n.fire) * 5), 0, 6.283);
-        ctx.strokeStyle = `rgba(${ACC},${(n.fire * 0.55).toFixed(3)})`; ctx.lineWidth = 1.2; ctx.stroke();
-      }
+      somaPath(ctx, n, X(n.x), Y(n.y), Math.min(1, n.g * 3) * n.r * sc); ctx.fill();
     });
+  }
 
+  function drawOverlay(v, fade, dt) {
+    const { sc, al, tx, ty } = v;
+    const X = (x) => x * sc + tx, Y = (y) => y * sc + ty;
+    const busy = pulses.length || neurons.some((n) => n.fire > 0);
+    if (!busy && !ovDirty) return;
+    ovDirty = !!busy;
+    ox.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ox.clearRect(0, 0, W, H);
+    const ga = fade * al;
+    // firing neurons: clay soma and an expanding ring
+    neurons.forEach((n) => {
+      if (n.fire <= 0 || n.g <= 0) return;
+      const s = Math.min(1, n.g * 3) * n.r * sc, cx = X(n.x), cy = Y(n.y);
+      ox.globalAlpha = 1; ox.fillStyle = solid(ga, n.fire);
+      somaPath(ox, n, cx, cy, s * 1.02); ox.fill();
+      ox.globalAlpha = ga; ox.beginPath(); ox.arc(cx, cy, s * (1.4 + (1 - n.fire) * 5), 0, 6.283);
+      ox.strokeStyle = `rgba(${ACC},${(n.fire * 0.55).toFixed(3)})`; ox.lineWidth = 1.2; ox.stroke();
+    });
     // signals travelling along axons
+    ox.globalAlpha = ga;
     pulses = pulses.filter((p) => {
       p.t += (dt * 340) / p.c.len;
       if (p.t >= 1) { fire(p.rev ? p.c.a : p.c.b, p.depth, p.c); return false; }
       for (let k = 0; k < 6; k++) {
         const t = p.t - k * 0.022; if (t < 0) break;
         const [x, y] = at(p.c.p, p.rev ? 1 - t : t);
-        ctx.beginPath(); ctx.arc(X(x), Y(y), Math.max(1.4, 2.6 * Math.sqrt(sc)) * (1 - k * 0.13), 0, 6.283);
-        ctx.fillStyle = `rgba(${ACC},${(0.9 - k * 0.15).toFixed(2)})`; ctx.fill();
+        ox.beginPath(); ox.arc(X(x), Y(y), Math.max(1.4, 2.6 * Math.sqrt(sc)) * (1 - k * 0.13), 0, 6.283);
+        ox.fillStyle = `rgba(${ACC},${(0.9 - k * 0.15).toFixed(2)})`; ox.fill();
       }
       return true;
     });
+  }
+
+  function frame(now) {
+    requestAnimationFrame(frame);
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    const el = (now - t0) / 1000;
+
+    shown = still ? api.target : lerp(shown, api.target, 1 - Math.exp(-dt * 3.2));
+    if (Math.abs(api.target - shown) < 5e-4) shown = api.target;
+    const intro = still ? 1 : -0.5 + Math.min(1, el / 3.6) * 1.5;
+    const gp = Math.max(shown, intro);
+    const fade = still ? 1 : smooth(0, 2.6, el);
+    const v = view(shown);
+
+    // growth state
+    neurons.forEach((n) => { n.g = clamp((gp - n.birth) / 0.9); n.fire = Math.max(0, n.fire - dt * 0.9); });
+    formed = 0;
+    conns.forEach((c) => { c.prog = clamp((gp - c.birth) / 0.6); if (c.prog >= 1) formed++; });
+
+    // pointer stimulates the nearest grown neuron (a little like TMS)
+    const P = api.pointer;
+    if (!still && P && now - P.t < 1800) {
+      const wx = (P.x - v.tx) / v.sc, wy = (P.y - v.ty) / v.sc, lim = 46 / v.sc;
+      let best = -1, bd = lim * lim;
+      neurons.forEach((n, i) => { const d = (n.x - wx) ** 2 + (n.y - wy) ** 2; if (n.g > 0.6 && d < bd) { bd = d; best = i; } });
+      if (best >= 0 && el - neurons[best].last > 1.6) { neurons[best].last = el; fire(best, 3); api.onfire && api.onfire(); }
+    }
+    // ambient: now and then a formed synapse carries a signal
+    if (!still && el > nextAmbient) {
+      nextAmbient = el + 0.6 + rnd() * 1.1;
+      const ready = conns.filter((c) => c.prog >= 1);
+      if (ready.length) { const c = ready[(rnd() * ready.length) | 0]; pulses.push({ c, rev: rnd() < 0.5, t: 0, depth: 1 }); }
+    }
+
+    const key = `${shown.toFixed(4)}|${gp.toFixed(4)}|${fade.toFixed(3)}|${W}x${H}`;
+    if (key !== drawnKey || dirty) {
+      drawnKey = key; dirty = false; settleAt = now + 160;
+      const res = window.__glScale || mq;
+      const t = performance.now(); drawNetwork(v, gp, fade, res);
+      drawMs = lerp(drawMs, performance.now() - t, 0.3);
+      // real frame time includes rasterising, which happens after this call returns
+      moveDt = lerp(moveDt, dt, 0.2);
+      if (!window.__glScale) mq = moveDt > 0.024 ? Math.max(0.5, mq - 0.08) : moveDt < 0.018 ? Math.min(dpr, mq + 0.04) : mq;
+    } else if (settleAt && now > settleAt) {
+      settleAt = 0;
+      if (netDpr !== dpr) drawNetwork(v, gp, fade, dpr);   // one sharp repaint once still
+    }
+    drawOverlay(v, fade, dt);
   }
   requestAnimationFrame(frame);
   return api;
