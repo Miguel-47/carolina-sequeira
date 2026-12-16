@@ -129,6 +129,7 @@ em { font-family: var(--serif); font-size: 1.08em; }
 /* about */
 .about-grid { display: grid; grid-template-columns: 200px 1fr; gap: 36px; align-items: start; }
 .about-text p { font: 400 clamp(20px, 1.7vw, 24px)/1.5 var(--serif); margin: 0; color: var(--ink); }
+.about-text p + p { margin-top: .9em; }
 .portrait { margin: 0; }
 .frame {
   position: relative; aspect-ratio: 4 / 5; border-radius: 999px 999px 18px 18px; overflow: hidden;
@@ -182,7 +183,13 @@ em { font-family: var(--serif); font-size: 1.08em; }
 .brief { list-style: none; margin: 0 0 40px; padding: 0; display: grid; gap: 10px; font-size: 15px; }
 .brief li span { display: block; color: var(--ink-3); font-size: 13px; }
 
-/* skills marquee */
+/* skills groups + marquee */
+.skill-groups { display: grid; grid-template-columns: 1fr 1fr; gap: 0 40px; }
+.skill-groups .sub { margin: 0 0 12px; }
+.skill-groups ul { margin: 0 0 32px; padding-left: 18px; color: var(--ink-2); font-size: 15.5px; }
+.skill-groups li { margin: 4px 0; }
+.skill-groups li::marker { color: var(--accent); }
+.skills .copy > .sub { margin: 8px 0 0; }
 .skills { padding-left: 0; padding-right: 0; }
 .skills .copy { padding: 0 var(--gut); width: auto; max-width: calc(600px + 2 * var(--gut)); }
 .marquee { overflow: hidden; padding: 18px 0 40px; mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent); }
@@ -259,6 +266,7 @@ em { font-family: var(--serif); font-size: 1.08em; }
   .ct li { grid-template-columns: 1fr; gap: 2px; }
   .hud { right: 16px; bottom: 16px; }
   .langs li { grid-template-columns: 1fr auto 70px; }
+  .skill-groups { grid-template-columns: 1fr; }
 }
 @media (max-width: 400px) { .btn-sm { padding: 10px 12px; } .nav { gap: 4px; } }
 
